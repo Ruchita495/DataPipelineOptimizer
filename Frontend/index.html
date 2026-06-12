@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Data Pipeline Optimizer — Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  /* ── Design tokens ─────────────────────────── */
+  :root {
+    --bg:        #0f1117;
+    --surface:   #1a1d27;
+    --surface2:  #22263a;
+    --border:    #2e334d;
+    --accent:    #6c63ff;
+    --accent2:   #00d4aa;
+    --danger:    #ff4d6d;
+    --warn:      #ffb347;
+    --text:      #e8eaf0;
+    --muted:     #7c82a0;
+    --radius:    10px;
+    --font:      'Segoe UI', system-ui, sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    min-height: 100vh;
+  }
+
+  /* ── Layout ────────────────────────────────── */
+  .sidebar {
+    position: fixed; left: 0; top: 0;
+    width: 220px; height: 100vh;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    padding: 28px 16px;
+    gap: 6px;
+    z-index: 100;
+  }
+  .logo {
+    font-size: 13px; font-weight: 700; letter-spacing: 0.08em;
+    color: var(--accent); text-transform: uppercase;
+    margin-bottom: 28px; padding-left: 8px;
+  }
+  .logo span { display: block; color: var(--muted); font-weight: 400; font-size: 11px; margin-top: 2px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 12px; border-radius: 8px;
+    font-size: 13.5px; cursor: pointer; color: var(--muted);
+    transition: all .15s;
+    border: none; background: none; width: 100%; text-align: left;
+  }
+  .nav-item:hover, .nav-item.active {
+    background: var(--surface2); color: var(--text);
+  }
+  .nav-item.active { color: var(--accent); }
+
+  .main {
+    margin-left: 220px;
+    padding: 32px 36px;
+    max-width: 1300px;
+  }
+
+  h1 { font-size: 22px; font-weight: 600; margin-bottom: 6px; }
+  .subtitle { color: var(--muted); font-size: 13.5px; margin-bottom: 28px; }
+
+  /* ── Stat cards ──────────────────────────── */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px; margin-bottom: 24px;
+  }
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px 24px;
+  }
+  .stat-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .stat-value { font-size: 34px; font-weight: 700; margin: 6px 0 2px; }
+  .stat-value.danger { color: var(--danger); }
+  .stat-value.accent { color: var(--accent2); }
+  .stat-sub { font-size: 12px; color: var(--muted); }
+
+  /* ── Grid ────────────────────────────────── */
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 16px; margin-bottom: 24px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 22px 24px;
+  }
+  .card-title {
+    font-size: 13px; font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .06em;
+    margin-bottom: 18px;
+  }
+
+  /* ── Anomaly table ───────────────────────── */
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { color: var(--muted); font-weight: 600; font-size: 11.5px;
+       text-transform: uppercase; letter-spacing: .06em;
+       padding: 0 12px 10px; text-align: left; }
+  td { padding: 10px 12px; border-top: 1px solid var(--border); }
+  tr:hover td { background: var(--surface2); }
+
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 20px;
+    font-size: 11px; font-weight: 600;
+  }
+  .badge-high   { background: rgba(255,77,109,.15); color: var(--danger); }
+  .badge-medium { background: rgba(255,179,71,.15);  color: var(--warn); }
+  .badge-low    { background: rgba(108,99,255,.15);  color: var(--accent); }
+
+  .btn-resolve {
+    padding: 4px 12px; border-radius: 6px; font-size: 12px;
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); cursor: pointer; transition: all .15s;
+  }
+  .btn-resolve:hover { background: var(--accent); border-color: var(--accent); }
+
+  /* ── Add entry form ──────────────────────── */
+  .form-row { display: grid; grid-template-columns: repeat(2,1fr); gap: 14px; margin-bottom: 14px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  input, select {
+    width: 100%; padding: 9px 12px; background: var(--surface2);
+    border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); font-size: 13.5px;
+  }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  .btn-primary {
+    padding: 10px 20px; background: var(--accent); border: none;
+    border-radius: 8px; color: #fff; font-size: 14px;
+    font-weight: 600; cursor: pointer; transition: opacity .15s;
+  }
+  .btn-primary:hover { opacity: .85; }
+
+  .result-box {
+    margin-top: 14px; padding: 12px 16px;
+    border-radius: 8px; font-size: 13px; display: none;
+  }
+  .result-box.ok  { background: rgba(0,212,170,.1); border: 1px solid var(--accent2); color: var(--accent2); }
+  .result-box.bad { background: rgba(255,77,109,.1); border: 1px solid var(--danger);  color: var(--danger); }
+
+  /* ── Page sections ───────────────────────── */
+  .page { display: none; }
+  .page.active { display: block; }
+
+  /* ── Bar list ────────────────────────────── */
+  .bar-item { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; font-size: 13px; }
+  .bar-track { flex: 1; height: 6px; background: var(--surface2); border-radius: 3px; overflow: hidden; }
+  .bar-fill  { height: 100%; background: var(--danger); border-radius: 3px; transition: width .5s; }
+  .bar-label { width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar-count { width: 28px; text-align: right; color: var(--muted); font-size: 12px; }
+
+  .loading { color: var(--muted); font-size: 13px; padding: 20px 0; text-align: center; }
+</style>
+</head>
+<body>
+
+<!-- ══════════════ SIDEBAR ══════════════ -->
+<nav class="sidebar">
+  <div class="logo">Pipeline<span>Optimizer v1.0</span></div>
+  <button class="nav-item active" onclick="showPage('dashboard')">📊 Dashboard</button>
+  <button class="nav-item"        onclick="showPage('anomalies')">⚠️  Anomalies</button>
+  <button class="nav-item"        onclick="showPage('entries')">📋 Entries</button>
+  <button class="nav-item"        onclick="showPage('submit')">➕ Add Entry</button>
+</nav>
+
+<!-- ══════════════ MAIN ══════════════ -->
+<main class="main">
+
+  <!-- ── DASHBOARD ── -->
+  <section class="page active" id="page-dashboard">
+    <h1>Dashboard</h1>
+    <p class="subtitle" id="dash-subtitle">Loading…</p>
+
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-label">Total Entries (30d)</div>
+        <div class="stat-value accent" id="stat-total">—</div>
+        <div class="stat-sub">pipeline records processed</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Anomalies Detected</div>
+        <div class="stat-value danger" id="stat-anomalies">—</div>
+        <div class="stat-sub" id="stat-rate">—% of total entries</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Open (Unresolved)</div>
+        <div class="stat-value" id="stat-open">—</div>
+        <div class="stat-sub">require review</div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">Entries vs Anomalies — Last 30 Days</div>
+        <canvas id="trendChart" height="90"></canvas>
+      </div>
+      <div class="card">
+        <div class="card-title">Top Anomalous Products</div>
+        <div id="topProducts"><div class="loading">Loading…</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── ANOMALIES ── -->
+  <section class="page" id="page-anomalies">
+    <h1>Open Anomalies</h1>
+    <p class="subtitle">Flagged entries awaiting review. Click Resolve to mark as handled.</p>
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>Product</th><th>Qty</th><th>Type</th>
+            <th>Score</th><th>Severity</th><th>Detected</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="anomaly-rows"><tr><td colspan="7" class="loading">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ── ENTRIES ── -->
+  <section class="page" id="page-entries">
+    <h1>Recent Entries</h1>
+    <p class="subtitle">Last 50 pipeline records ingested.</p>
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th><th>Product</th><th>Qty</th><th>Unit Cost</th>
+            <th>Source</th><th>Date</th><th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="entry-rows"><tr><td colspan="7" class="loading">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ── ADD ENTRY ── -->
+  <section class="page" id="page-submit">
+    <h1>Add Data Entry</h1>
+    <p class="subtitle">Submit a new pipeline record. ML anomaly detection runs automatically.</p>
+    <div class="card" style="max-width:580px">
+      <div class="form-row">
+        <div>
+          <label>Product</label>
+          <select id="f-product">
+            <option value="1">Foam Sheet 10mm</option>
+            <option value="2">Foam Block 50x50</option>
+            <option value="3">Poly Bag 12x16</option>
+            <option value="4">Bubble Wrap Roll</option>
+            <option value="5">Cardboard Box Med</option>
+          </select>
+        </div>
+        <div>
+          <label>Source System</label>
+          <select id="f-source">
+            <option>API</option><option>LEGACY</option><option>IMPORT</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div>
+          <label>Quantity</label>
+          <input type="number" id="f-qty" value="100" min="1" />
+        </div>
+        <div>
+          <label>Unit Cost ($)</label>
+          <input type="number" id="f-cost" value="12.50" step="0.01" min="0.01" />
+        </div>
+      </div>
+      <button class="btn-primary" onclick="submitEntry()">Submit Entry</button>
+      <div class="result-box" id="submit-result"></div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+// ── CONFIG ────────────────────────────────────────────────
+// Change this to your API URL when running locally:
+//   const API = 'http://localhost:5000/api';
+const API = 'http://localhost:5000/api';
+
+// ── DEMO DATA (shown when API is offline) ─────────────────
+const DEMO = {
+  stats: {
+    totalEntries: 1284, totalAnomalies: 47,
+    anomalyRatePercent: 3.66,
+    trend: Array.from({length:14}, (_,i) => ({
+      day: new Date(Date.now() - (13-i)*86400000).toISOString(),
+      entries: 80 + Math.floor(Math.random()*40),
+      anomalies: 1 + Math.floor(Math.random()*6)
+    })),
+    topAnomalousProducts: [
+      {productName:'Foam Sheet 10mm', anomalyCount:18},
+      {productName:'Bubble Wrap Roll', anomalyCount:12},
+      {productName:'Foam Block 50x50', anomalyCount:9},
+      {productName:'Cardboard Box Med', anomalyCount:5},
+      {productName:'Poly Bag 12x16', anomalyCount:3},
+    ]
+  },
+  anomalies: [
+    {logId:1, productName:'Foam Sheet 10mm', quantity:9999, anomalyType:'QuantitySpike',  anomalyScore:0.95, severity:'High',   detectedAt:new Date().toISOString()},
+    {logId:2, productName:'Bubble Wrap Roll', quantity:1,   anomalyType:'QuantitySpike',  anomalyScore:0.82, severity:'Medium', detectedAt:new Date().toISOString()},
+    {logId:3, productName:'Foam Block 50x50', quantity:50,  anomalyType:'PriceDeviation', anomalyScore:0.73, severity:'Low',    detectedAt:new Date().toISOString()},
+  ],
+  entries: Array.from({length:12}, (_,i) => ({
+    entryId: 100-i,
+    productName: ['Foam Sheet 10mm','Poly Bag 12x16','Bubble Wrap Roll'][i%3],
+    quantity: 50 + i*10, unitCost: 12.50, sourceSystem:'API',
+    entryDate: new Date(Date.now()-i*3600000).toISOString(),
+    isAnomalous: i===0
+  }))
+};
+
+// ── FETCH HELPERS ─────────────────────────────────────────
+async function apiFetch(path) {
+  try {
+    const r = await fetch(API + path);
+    if (!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    return j.data ?? j;
+  } catch { return null; }
+}
+
+async function apiPost(path, body) {
+  try {
+    const r = await fetch(API + path, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(body)
+    });
+    return await r.json();
+  } catch { return null; }
+}
+
+// ── NAVIGATION ────────────────────────────────────────────
+function showPage(id) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('page-'+id).classList.add('active');
+  event.currentTarget.classList.add('active');
+  if (id==='dashboard') loadDashboard();
+  if (id==='anomalies') loadAnomalies();
+  if (id==='entries')   loadEntries();
+}
+
+// ── DASHBOARD ─────────────────────────────────────────────
+let trendChart = null;
+async function loadDashboard() {
+  const raw = await apiFetch('/dashboard/stats?daysBack=30');
+  const d   = raw || DEMO.stats;
+  const isDemo = !raw;
+
+  document.getElementById('dash-subtitle').textContent =
+    isDemo ? 'Demo mode — connect your API to see live data'
+           : 'Live data · Last 30 days';
+
+  document.getElementById('stat-total').textContent = d.totalEntries.toLocaleString();
+  document.getElementById('stat-anomalies').textContent = d.totalAnomalies.toLocaleString();
+  document.getElementById('stat-rate').textContent = d.anomalyRatePercent + '% of total entries';
+
+  const openRaw = await apiFetch('/anomalies');
+  const open = openRaw || DEMO.anomalies;
+  document.getElementById('stat-open').textContent = open.length;
+
+  // Chart
+  const labels = d.trend.map(t => new Date(t.day).toLocaleDateString('en-CA',{month:'short',day:'numeric'}));
+  const entries  = d.trend.map(t => t.entries);
+  const anomalies = d.trend.map(t => t.anomalies);
+
+  if (trendChart) trendChart.destroy();
+  trendChart = new Chart(document.getElementById('trendChart'), {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        { label:'Entries',   data:entries,   backgroundColor:'rgba(108,99,255,.5)',  borderColor:'#6c63ff', borderWidth:1 },
+        { label:'Anomalies', data:anomalies, backgroundColor:'rgba(255,77,109,.7)', borderColor:'#ff4d6d', borderWidth:1 }
+      ]
+    },
+    options: {
+      responsive:true, plugins:{legend:{labels:{color:'#7c82a0',font:{size:12}}}},
+      scales:{
+        x:{ticks:{color:'#7c82a0',maxRotation:45}, grid:{color:'#2e334d'}},
+        y:{ticks:{color:'#7c82a0'}, grid:{color:'#2e334d'}}
+      }
+    }
+  });
+
+  // Top products bar list
+  const maxCount = d.topAnomalousProducts[0]?.anomalyCount || 1;
+  document.getElementById('topProducts').innerHTML =
+    d.topAnomalousProducts.map(p => `
+      <div class="bar-item">
+        <span class="bar-label">${p.productName}</span>
+        <div class="bar-track"><div class="bar-fill" style="width:${(p.anomalyCount/maxCount*100).toFixed(0)}%"></div></div>
+        <span class="bar-count">${p.anomalyCount}</span>
+      </div>`).join('');
+}
+
+// ── ANOMALIES ─────────────────────────────────────────────
+async function loadAnomalies() {
+  const raw = await apiFetch('/anomalies');
+  const data = raw || DEMO.anomalies;
+
+  document.getElementById('anomaly-rows').innerHTML = data.length === 0
+    ? '<tr><td colspan="7" style="padding:20px;color:var(--muted);text-align:center">✅ No open anomalies</td></tr>'
+    : data.map(a => `
+      <tr>
+        <td>${a.productName}</td>
+        <td>${a.quantity?.toLocaleString()}</td>
+        <td>${a.anomalyType}</td>
+        <td>${(a.anomalyScore*100).toFixed(0)}%</td>
+        <td><span class="badge badge-${a.severity.toLowerCase()}">${a.severity}</span></td>
+        <td>${new Date(a.detectedAt).toLocaleDateString()}</td>
+        <td><button class="btn-resolve" onclick="resolve(${a.logId}, this)">Resolve</button></td>
+      </tr>`).join('');
+}
+
+async function resolve(logId, btn) {
+  btn.textContent = '…'; btn.disabled = true;
+  await fetch(`${API}/anomalies/${logId}/resolve`, {
+    method:'PUT', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({resolvedBy:'dashboard-user'})
+  }).catch(()=>{});
+  btn.closest('tr').style.opacity = '0.3';
+  btn.textContent = '✓ Done';
+}
+
+// ── ENTRIES ───────────────────────────────────────────────
+async function loadEntries() {
+  const raw = await apiFetch('/entries');
+  const data = raw || DEMO.entries;
+
+  document.getElementById('entry-rows').innerHTML = data.map(e => `
+    <tr>
+      <td>#${e.entryId}</td>
+      <td>${e.productName}</td>
+      <td>${e.quantity?.toLocaleString()}</td>
+      <td>$${e.unitCost?.toFixed(2)}</td>
+      <td><code style="font-size:11px;color:var(--muted)">${e.sourceSystem}</code></td>
+      <td>${new Date(e.entryDate).toLocaleDateString()}</td>
+      <td>${e.isAnomalous
+        ? '<span class="badge badge-high">⚠ Flagged</span>'
+        : '<span class="badge badge-low">✓ Normal</span>'}</td>
+    </tr>`).join('');
+}
+
+// ── SUBMIT ────────────────────────────────────────────────
+async function submitEntry() {
+  const box = document.getElementById('submit-result');
+  const body = {
+    productId:    parseInt(document.getElementById('f-product').value),
+    quantity:     parseInt(document.getElementById('f-qty').value),
+    unitCost:     parseFloat(document.getElementById('f-cost').value),
+    sourceSystem: document.getElementById('f-source').value
+  };
+
+  box.style.display = 'block';
+  box.className = 'result-box ok';
+  box.textContent = 'Processing…';
+
+  const res = await apiPost('/entries', body);
+
+  if (!res) {
+    // Demo mode response
+    const fakeScore = body.quantity > 500 ? 0.92 : 0.12;
+    box.className = fakeScore > 0.7 ? 'result-box bad' : 'result-box ok';
+    box.textContent = fakeScore > 0.7
+      ? `⚠ Anomaly detected! Score: ${(fakeScore*100).toFixed(0)}% — QuantitySpike flagged.`
+      : `✅ Entry accepted. Anomaly score: ${(fakeScore*100).toFixed(0)}% (within normal range).`;
+    return;
+  }
+
+  const d = res.data ?? res;
+  if (d.isFlagged) {
+    box.className = 'result-box bad';
+    box.textContent = `⚠ Anomaly flagged! Score: ${(d.anomalyScore*100).toFixed(0)}% — ${d.anomalyReason}`;
+  } else {
+    box.className = 'result-box ok';
+    box.textContent = `✅ Entry #${d.entryId} saved. Score: ${(d.anomalyScore*100).toFixed(0)}% (normal).`;
+  }
+}
+
+// ── INIT ──────────────────────────────────────────────────
+loadDashboard();
+</script>
+</body>
+</html>
